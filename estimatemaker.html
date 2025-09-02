@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Glassmorphic Estimate Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script type="module" src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"></script>
+    <script type="module" src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"></script>
+    <script type="module" src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #e0f2fe; /* Light blue background */
+            background-image: linear-gradient(135deg, #a5b4fc 0%, #3b82f6 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+
+        .glass-container {
+            background-color: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(15px);
+            border-radius: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1);
+            padding: 1.5rem;
+            width: 100%;
+            max-width: 1000px;
+            color: #1f2937;
+            position: relative;
+        }
+        
+        .input-field {
+            background-color: rgba(255, 255, 255, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            transition: all 0.3s ease;
+            color: #1f2937;
+        }
+
+        .input-field::placeholder {
+            color: #6b7280;
+        }
+
+        .input-field:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5);
+            background-color: rgba(255, 255, 255, 0.6);
+        }
+
+        .action-button {
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            cursor: pointer;
+        }
+
+        .action-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+
+        .action-button:active {
+            transform: translateY(0);
+        }
+        
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 4px solid #3b82f6;
+            width: 24px;
+            height: 24px;
+            -webkit-animation: spin 2s linear infinite;
+            animation: spin 2s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .modal-content {
+            background-color: white;
+            padding: 2rem;
+            border-radius: 0.75rem;
+            text-align: center;
+            max-width: 400px;
+        }
+
+        @media print {
+            body {
+                background: none;
+                padding: 0;
+            }
+            .glass-container {
+                box-shadow: none;
+                border: none;
+                backdrop-filter: none;
+                background: none;
+                padding: 0;
+                width: 100%;
+                max-width: 100%;
+            }
+            .no-print {
+                display: none !important;
+            }
+            #estimate-card {
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+    <!-- Main content container -->
+    <div class="glass-container flex flex-col space-y-8">
+        <!-- Auth and User ID display -->
+        <div class="no-print text-center text-sm text-white font-medium">
+            <div id="auth-status" class="flex justify-center items-center">
+                <div class="loader mr-2 hidden" id="auth-loader"></div>
+                <span id="user-id">Authenticating...</span>
+            </div>
+        </div>
+
+        <!-- Estimate Card (for export) -->
+        <div id="estimate-card" class="bg-white/60 p-6 md:p-8 rounded-xl shadow-lg border border-white/50">
+            <header class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 md:mb-8">
+                <div class="flex-1 mb-4 md:mb-0">
+                    <h1 class="text-3xl md:text-4xl font-extrabold text-blue-800">Estimate</h1>
+                    <p class="text-base md:text-lg text-gray-600 mt-1 md:mt-2">Prepared for your review.</p>
+                </div>
+                <div class="w-full md:w-auto text-left md:text-right space-y-1">
+                    <input type="text" id="company-name" placeholder="Your Company Name" class="input-field text-xl md:text-2xl font-bold text-gray-800 text-left md:text-right w-full">
+                    <input type="text" id="company-address" placeholder="123 Main Street, City, State, 12345" class="input-field text-gray-500 text-left md:text-right w-full text-sm">
+                    <input type="email" id="company-email" placeholder="your.email@example.com" class="input-field text-gray-500 text-left md:text-right w-full text-sm">
+                    <input type="tel" id="company-phone" placeholder="+91-1234567890" class="input-field text-gray-500 text-left md:text-right w-full text-sm">
+                    <input type="text" id="company-gst" placeholder="GST: ABCDE12345F" class="input-field text-gray-500 text-left md:text-right w-full text-sm">
+                </div>
+            </header>
+
+            <!-- Customer & Estimate Details -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 mb-6 md:mb-8">
+                <div class="flex flex-col space-y-2">
+                    <label for="client-name" class="font-semibold text-gray-700">Client Name</label>
+                    <input type="text" id="client-name" placeholder="John Doe" value="Walk-in Customer" class="input-field">
+                </div>
+                <div class="flex flex-col space-y-2">
+                    <div class="flex justify-between items-center text-sm">
+                        <span class="font-semibold text-gray-700">Estimate Number:</span>
+                        <input type="text" id="estimate-number" value="#001" class="input-field w-32 text-right">
+                    </div>
+                    <div class="flex justify-between items-center text-sm">
+                        <span class="font-semibold text-gray-700">Date:</span>
+                        <input type="date" id="estimate-date" class="input-field w-32 text-right">
+                    </div>
+                    <div class="flex justify-between items-center text-sm">
+                        <span class="font-semibold text-gray-700">Due Date:</span>
+                        <input type="date" id="due-date" class="input-field w-32 text-right">
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Items table -->
+            <div class="overflow-x-auto rounded-xl">
+                <table class="w-full table-auto">
+                    <thead>
+                        <tr class="bg-white/40 border-b border-white/50 text-gray-700">
+                            <th class="py-3 px-4 text-left">Description</th>
+                            <th class="py-3 px-4 text-center w-24">Qty</th>
+                            <th class="py-3 px-4 text-center w-20">Unit</th>
+                            <th class="py-3 px-4 text-center w-28">Price</th>
+                            <th class="py-3 px-4 text-right w-32">Total</th>
+                            <th class="py-3 px-4 w-10"></th> <!-- Column for delete button -->
+                        </tr>
+                    </thead>
+                    <tbody id="item-list">
+                        <!-- Item rows will be added here by JS -->
+                        <tr class="border-b border-white/30 hover:bg-white/20 transition-colors">
+                            <td class="py-3 px-4"><input type="text" placeholder="Product name or description" class="input-field w-full" data-name="description"></td>
+                            <td class="py-3 px-4"><input type="number" value="1" min="1" class="input-field w-full text-center" data-name="quantity"></td>
+                            <td class="py-3 px-4">
+                                <select class="input-field w-full text-center" data-name="unit">
+                                    <option value="pcs" selected>pcs</option>
+                                    <option value="ltr">ltr</option>
+                                    <option value="kg">kg</option>
+                                    <option value="m">m</option>
+                                    <option value="dozen">dozen</option>
+                                </select>
+                            </td>
+                            <td class="py-3 px-4"><input type="number" value="0.00" min="0" step="0.01" class="input-field w-full text-right" data-name="price"></td>
+                            <td class="py-3 px-4 text-right font-medium text-gray-800" data-name="total">₹0.00</td>
+                            <td class="py-3 px-4 text-center">
+                                <button class="delete-item-btn text-red-500 hover:text-red-700" title="Remove item">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" />
+                                    </svg>
+                                </button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <button id="add-item-btn" class="no-print mt-4 px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg shadow-md action-button">
+                + Add Item
+            </button>
+            
+            <!-- Totals section -->
+            <div class="flex justify-end mt-8">
+                <div class="w-full md:w-1/2 space-y-2">
+                    <div class="flex justify-between">
+                        <span class="font-semibold text-gray-700">Subtotal:</span>
+                        <span id="subtotal" class="font-bold text-gray-800">₹0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="font-semibold text-gray-700">Tax (%):</span>
+                        <input type="number" id="tax-rate" value="0" min="0" step="0.1" class="input-field w-24 text-right">
+                    </div>
+                    <div class="flex justify-between font-extrabold text-2xl border-t-2 border-dashed border-gray-400 pt-4 mt-4">
+                        <span>Total:</span>
+                        <span id="total" class="text-blue-600">₹0.00</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Terms and Conditions -->
+            <div class="mt-8">
+                <h3 class="font-semibold text-gray-700 mb-2">Terms & Conditions</h3>
+                <textarea id="terms" class="input-field w-full h-24 resize-none" placeholder="Enter your terms and conditions here. Example: Payment is due within 7 days of estimate issue date."></textarea>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex flex-col md:flex-row justify-center space-y-4 md:space-y-0 md:space-x-4 no-print mt-8">
+            <button id="save-btn" class="px-8 py-3 bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl font-bold action-button flex items-center justify-center">
+                <div id="save-loader" class="loader hidden mr-2"></div>
+                Save
+            </button>
+            <button id="download-pdf-btn" class="px-8 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold action-button">
+                Download PDF
+            </button>
+            <button id="download-png-btn" class="px-8 py-3 bg-green-500 hover:bg-green-600 text-white rounded-xl font-bold action-button">
+                Share as PNG
+            </button>
+            <button onclick="window.print()" class="px-8 py-3 bg-gray-500 hover:bg-gray-600 text-white rounded-xl font-bold action-button">
+                Print
+            </button>
+            <label for="import-file" class="px-8 py-3 bg-purple-500 hover:bg-purple-600 text-white rounded-xl font-bold action-button cursor-pointer">
+                Import CSV
+                <input type="file" id="import-file" class="hidden" accept=".csv">
+            </label>
+        </div>
+        <p class="text-white text-sm text-center no-print">CSV Format: `Description,Qty,Unit,Price`</p>
+
+        <!-- Saved Estimates Section -->
+        <div class="no-print mt-8">
+            <h2 class="text-2xl font-bold text-white text-center mb-4">Saved Estimates</h2>
+            <div id="saved-estimates-list" class="space-y-4">
+                <div id="loading-saved" class="flex justify-center items-center text-white text-lg">
+                    <div class="loader mr-2"></div> Loading...
+                </div>
+                <!-- Saved estimates will be populated here -->
+            </div>
+        </div>
+    </div>
+    
+    <!-- Custom Modal -->
+    <div id="modal-overlay" class="modal-overlay">
+        <div class="modal-content">
+            <p id="modal-message" class="text-lg font-medium mb-4"></p>
+            <button id="modal-close" class="px-4 py-2 bg-blue-500 text-white rounded-md">OK</button>
+        </div>
+    </div>
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        window.jsPDF = window.jspdf.jsPDF;
+        
+        // Firestore and Auth setup
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let app;
+        let db;
+        let auth;
+        let userId;
+
+        const authStatusEl = document.getElementById('user-id');
+        const authLoaderEl = document.getElementById('auth-loader');
+        const savedEstimatesList = document.getElementById('saved-estimates-list');
+        const loadingSavedEl = document.getElementById('loading-saved');
+        
+        const initFirebase = async () => {
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                authLoaderEl.classList.remove('hidden');
+                
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        authStatusEl.textContent = `Signed in as: ${userId}`;
+                        authLoaderEl.classList.add('hidden');
+                        loadSavedEstimates();
+                    } else {
+                        // Sign in anonymously if no auth token is provided
+                        try {
+                            if (initialAuthToken) {
+                                await signInWithCustomToken(auth, initialAuthToken);
+                            } else {
+                                await signInAnonymously(auth);
+                            }
+                        } catch (error) {
+                            console.error("Firebase auth error:", error);
+                            authStatusEl.textContent = 'Authentication Failed.';
+                            authLoaderEl.classList.add('hidden');
+                        }
+                    }
+                });
+            } catch (error) {
+                console.error("Firebase initialization error:", error);
+                authStatusEl.textContent = 'Initialization Failed.';
+            }
+        };
+
+        // DOM Elements
+        const itemList = document.getElementById('item-list');
+        const addItemBtn = document.getElementById('add-item-btn');
+        const subtotalEl = document.getElementById('subtotal');
+        const taxRateInput = document.getElementById('tax-rate');
+        const totalEl = document.getElementById('total');
+        const downloadPdfBtn = document.getElementById('download-pdf-btn');
+        const downloadPngBtn = document.getElementById('download-png-btn');
+        const saveBtn = document.getElementById('save-btn');
+        const importFile = document.getElementById('import-file');
+        const estimateCard = document.getElementById('estimate-card');
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalMessage = document.getElementById('modal-message');
+        const modalClose = document.getElementById('modal-close');
+        const saveLoader = document.getElementById('save-loader');
+        const downloadPdfText = downloadPdfBtn.textContent;
+        const downloadPngText = downloadPngBtn.textContent;
+
+        // Set dates
+        const today = new Date();
+        const due = new Date();
+        due.setDate(today.getDate() + 7);
+        document.getElementById('estimate-date').value = today.toISOString().slice(0, 10);
+        document.getElementById('due-date').value = due.toISOString().slice(0, 10);
+
+        // --- UI Functions ---
+        const showModal = (message) => {
+            modalMessage.textContent = message;
+            modalOverlay.style.display = 'flex';
+        };
+
+        const hideModal = () => {
+            modalOverlay.style.display = 'none';
+        };
+
+        modalClose.addEventListener('click', hideModal);
+
+        // --- Data Manipulation Functions ---
+        const getEstimateData = () => {
+            const items = [];
+            itemList.querySelectorAll('tr').forEach(row => {
+                const description = row.querySelector('[data-name="description"]').value;
+                const quantity = parseFloat(row.querySelector('[data-name="quantity"]').value) || 0;
+                const unit = row.querySelector('[data-name="unit"]').value;
+                const price = parseFloat(row.querySelector('[data-name="price"]').value) || 0;
+                items.push({ description, quantity, unit, price });
+            });
+
+            return {
+                company: {
+                    name: document.getElementById('company-name').value,
+                    address: document.getElementById('company-address').value,
+                    email: document.getElementById('company-email').value,
+                    phone: document.getElementById('company-phone').value,
+                    gst: document.getElementById('company-gst').value
+                },
+                client: {
+                    name: document.getElementById('client-name').value
+                },
+                details: {
+                    number: document.getElementById('estimate-number').value,
+                    date: document.getElementById('estimate-date').value,
+                    due: document.getElementById('due-date').value
+                },
+                items,
+                taxRate: parseFloat(taxRateInput.value) || 0,
+                terms: document.getElementById('terms').value
+            };
+        };
+
+        const populateForm = (data) => {
+            document.getElementById('company-name').value = data.company.name;
+            document.getElementById('company-address').value = data.company.address;
+            document.getElementById('company-email').value = data.company.email;
+            document.getElementById('company-phone').value = data.company.phone;
+            document.getElementById('company-gst').value = data.company.gst;
+            document.getElementById('client-name').value = data.client.name;
+            document.getElementById('estimate-number').value = data.details.number;
+            document.getElementById('estimate-date').value = data.details.date;
+            document.getElementById('due-date').value = data.details.due;
+            taxRateInput.value = data.taxRate;
+            document.getElementById('terms').value = data.terms || '';
+            
+            itemList.innerHTML = '';
+            data.items.forEach(item => addItem(item.description, item.quantity, item.unit, item.price));
+            updateTotals();
+        };
+        
+        // Function to update totals
+        const updateTotals = () => {
+            let subtotal = 0;
+            itemList.querySelectorAll('tr').forEach(row => {
+                const quantity = parseFloat(row.querySelector('[data-name="quantity"]').value) || 0;
+                const price = parseFloat(row.querySelector('[data-name="price"]').value) || 0;
+                const total = quantity * price;
+                row.querySelector('[data-name="total"]').textContent = `₹${total.toFixed(2)}`;
+                subtotal += total;
+            });
+            const tax = subtotal * (parseFloat(taxRateInput.value) / 100) || 0;
+            const total = subtotal + tax;
+
+            subtotalEl.textContent = `₹${subtotal.toFixed(2)}`;
+            totalEl.textContent = `₹${total.toFixed(2)}`;
+        };
+
+        // Function to add a new item row
+        const addItem = (description = '', quantity = 1, unit = 'pcs', price = 0) => {
+            const newRow = document.createElement('tr');
+            newRow.classList.add('border-b', 'border-white/30', 'hover:bg-white/20', 'transition-colors');
+            newRow.innerHTML = `
+                <td class="py-3 px-4"><input type="text" placeholder="Product name or description" class="input-field w-full" data-name="description" value="${description}"></td>
+                <td class="py-3 px-4"><input type="number" value="${quantity}" min="1" class="input-field w-full text-center" data-name="quantity"></td>
+                <td class="py-3 px-4">
+                    <select class="input-field w-full text-center" data-name="unit">
+                        <option value="pcs" ${unit === 'pcs' ? 'selected' : ''}>pcs</option>
+                        <option value="ltr" ${unit === 'ltr' ? 'selected' : ''}>ltr</option>
+                        <option value="kg" ${unit === 'kg' ? 'selected' : ''}>kg</option>
+                        <option value="m" ${unit === 'm' ? 'selected' : ''}>m</option>
+                        <option value="dozen" ${unit === 'dozen' ? 'selected' : ''}>dozen</option>
+                    </select>
+                </td>
+                <td class="py-3 px-4"><input type="number" value="${price.toFixed(2)}" min="0" step="0.01" class="input-field w-full text-right" data-name="price"></td>
+                <td class="py-3 px-4 text-right font-medium text-gray-800" data-name="total">₹${(quantity * price).toFixed(2)}</td>
+                <td class="py-3 px-4 text-center">
+                    <button class="delete-item-btn text-red-500 hover:text-red-700" title="Remove item">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" />
+                        </svg>
+                    </button>
+                </td>
+            `;
+            itemList.appendChild(newRow);
+            updateTotals();
+        };
+        
+        // --- Event Listeners ---
+        
+        itemList.addEventListener('input', (e) => {
+            if (e.target.dataset.name === 'quantity' || e.target.dataset.name === 'price') {
+                updateTotals();
+            }
+        });
+
+        itemList.addEventListener('click', (e) => {
+            if (e.target.closest('.delete-item-btn')) {
+                e.target.closest('tr').remove();
+                updateTotals();
+            }
+        });
+
+        taxRateInput.addEventListener('input', updateTotals);
+        addItemBtn.addEventListener('click', () => addItem());
+        
+        // Save to Firestore
+        saveBtn.addEventListener('click', async () => {
+            if (!userId) {
+                showModal('Please wait, still authenticating...');
+                return;
+            }
+            saveBtn.disabled = true;
+            saveLoader.classList.remove('hidden');
+            try {
+                const estimateData = getEstimateData();
+                const docRef = await addDoc(collection(db, `artifacts/${appId}/users/${userId}/estimates`), estimateData);
+                showModal(`Estimate saved with ID: ${docRef.id}`);
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                showModal('Error saving estimate. Please check the console.');
+            } finally {
+                saveBtn.disabled = false;
+                saveLoader.classList.add('hidden');
+            }
+        });
+
+        // Load from Firestore
+        const loadSavedEstimates = () => {
+            if (!userId) return;
+            const estimatesCollection = collection(db, `artifacts/${appId}/users/${userId}/estimates`);
+            onSnapshot(estimatesCollection, (snapshot) => {
+                loadingSavedEl.classList.add('hidden');
+                savedEstimatesList.innerHTML = '';
+                if (snapshot.empty) {
+                    savedEstimatesList.innerHTML = '<p class="text-white text-center">No saved estimates found.</p>';
+                } else {
+                    snapshot.forEach((doc) => {
+                        const estimate = doc.data();
+                        const docId = doc.id;
+                        const card = document.createElement('div');
+                        card.classList.add('bg-white/30', 'p-4', 'rounded-lg', 'flex', 'flex-col', 'md:flex-row', 'justify-between', 'items-center', 'space-y-2', 'md:space-y-0');
+                        card.innerHTML = `
+                            <div>
+                                <h3 class="font-bold text-lg">${estimate.client.name} - ${estimate.details.number}</h3>
+                            </div>
+                            <div class="flex space-x-2">
+                                <button data-id="${docId}" class="load-btn px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-md text-sm action-button">Load</button>
+                                <button data-id="${docId}" class="delete-btn px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-md text-sm action-button">Delete</button>
+                            </div>
+                        `;
+                        savedEstimatesList.appendChild(card);
+                    });
+                }
+            }, (error) => {
+                console.error("Error listening to collection:", error);
+                loadingSavedEl.textContent = 'Failed to load saved estimates.';
+            });
+        };
+
+        // Event listener for loading/deleting estimates
+        savedEstimatesList.addEventListener('click', async (e) => {
+            const button = e.target.closest('button');
+            if (!button) return;
+
+            const docId = button.dataset.id;
+            
+            if (button.classList.contains('load-btn')) {
+                try {
+                    const docRef = doc(db, `artifacts/${appId}/users/${userId}/estimates`, docId);
+                    const snapshot = await getDoc(docRef);
+                    if (snapshot.exists()) {
+                        populateForm(snapshot.data());
+                        showModal('Estimate loaded successfully!');
+                    } else {
+                        showModal('Estimate not found.');
+                    }
+                } catch (error) {
+                    console.error("Error loading document:", error);
+                    showModal('Error loading estimate.');
+                }
+            } else if (button.classList.contains('delete-btn')) {
+                try {
+                    await deleteDoc(doc(db, `artifacts/${appId}/users/${userId}/estimates`, docId));
+                    showModal('Estimate deleted successfully!');
+                } catch (error) {
+                    console.error("Error deleting document:", error);
+                    showModal('Error deleting estimate.');
+                }
+            }
+        });
+
+        // Import CSV functionality
+        importFile.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const rows = text.split('\n').map(row => row.split(','));
+                
+                itemList.innerHTML = ''; // Clear existing items
+                
+                rows.forEach((row, index) => {
+                    if (row.length >= 4 && index !== 0) { // Check for at least 4 columns (description, quantity, unit, price) and skip header
+                        const description = row[0].trim();
+                        const quantity = parseFloat(row[1].trim());
+                        const unit = row[2].trim();
+                        const price = parseFloat(row[3].trim());
+                        if (!isNaN(quantity) && !isNaN(price)) {
+                            addItem(description, quantity, unit, price);
+                        }
+                    }
+                });
+                showModal('Items imported from CSV!');
+            };
+            reader.readAsText(file);
+        });
+
+        // Download as PDF
+        downloadPdfBtn.addEventListener('click', () => {
+            downloadPdfBtn.textContent = 'Generating...';
+            const noPrintElements = document.querySelectorAll('.no-print');
+            noPrintElements.forEach(el => el.style.display = 'none');
+            
+            html2canvas(estimateCard, { 
+                scale: 2, 
+                useCORS: true,
+                allowTaint: true 
+            }).then(canvas => {
+                const imgData = canvas.toDataURL('image/png');
+                const pdf = new window.jsPDF({
+                    orientation: 'portrait',
+                    unit: 'px',
+                    format: [canvas.width, canvas.height]
+                });
+                pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
+                pdf.save('estimate.pdf');
+                
+                noPrintElements.forEach(el => el.style.display = ''); // Restore visibility
+                downloadPdfBtn.textContent = downloadPdfText;
+            });
+        });
+
+        // Download as PNG
+        downloadPngBtn.addEventListener('click', () => {
+            downloadPngBtn.textContent = 'Generating...';
+            const noPrintElements = document.querySelectorAll('.no-print');
+            noPrintElements.forEach(el => el.style.display = 'none');
+            
+            html2canvas(estimateCard, { 
+                scale: 2, 
+                useCORS: true,
+                allowTaint: true 
+            }).then(canvas => {
+                const imgData = canvas.toDataURL('image/png');
+                const link = document.createElement('a');
+                link.href = imgData;
+                link.download = 'estimate.png';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                
+                noPrintElements.forEach(el => el.style.display = ''); // Restore visibility
+                downloadPngBtn.textContent = downloadPngText;
+            });
+        });
+        
+        // Initial calculation and firebase init
+        updateTotals();
+        initFirebase();
+    </script>
+</body>
+</html>
