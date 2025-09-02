@@ -7,9 +7,6 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script type="module" src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"></script>
-    <script type="module" src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"></script>
-    <script type="module" src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
@@ -138,7 +135,7 @@
         <div class="no-print text-center text-sm text-white font-medium">
             <div id="auth-status" class="flex justify-center items-center">
                 <div class="loader mr-2 hidden" id="auth-loader"></div>
-                <span id="user-id">Authenticating...</span>
+                <span id="user-id"></span>
             </div>
         </div>
 
@@ -252,10 +249,6 @@
 
         <!-- Action Buttons -->
         <div class="flex flex-col md:flex-row justify-center space-y-4 md:space-y-0 md:space-x-4 no-print mt-8">
-            <button id="save-btn" class="px-8 py-3 bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl font-bold action-button flex items-center justify-center">
-                <div id="save-loader" class="loader hidden mr-2"></div>
-                Save
-            </button>
             <button id="download-pdf-btn" class="px-8 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold action-button">
                 Download PDF
             </button>
@@ -271,17 +264,6 @@
             </label>
         </div>
         <p class="text-white text-sm text-center no-print">CSV Format: `Description,Qty,Unit,Price`</p>
-
-        <!-- Saved Estimates Section -->
-        <div class="no-print mt-8">
-            <h2 class="text-2xl font-bold text-white text-center mb-4">Saved Estimates</h2>
-            <div id="saved-estimates-list" class="space-y-4">
-                <div id="loading-saved" class="flex justify-center items-center text-white text-lg">
-                    <div class="loader mr-2"></div> Loading...
-                </div>
-                <!-- Saved estimates will be populated here -->
-            </div>
-        </div>
     </div>
     
     <!-- Custom Modal -->
@@ -292,63 +274,7 @@
         </div>
     </div>
     
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        
-        window.jsPDF = window.jspdf.jsPDF;
-        
-        // Firestore and Auth setup
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
-        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
-
-        let app;
-        let db;
-        let auth;
-        let userId;
-
-        const authStatusEl = document.getElementById('user-id');
-        const authLoaderEl = document.getElementById('auth-loader');
-        const savedEstimatesList = document.getElementById('saved-estimates-list');
-        const loadingSavedEl = document.getElementById('loading-saved');
-        
-        const initFirebase = async () => {
-            try {
-                app = initializeApp(firebaseConfig);
-                db = getFirestore(app);
-                auth = getAuth(app);
-                
-                authLoaderEl.classList.remove('hidden');
-                
-                onAuthStateChanged(auth, async (user) => {
-                    if (user) {
-                        userId = user.uid;
-                        authStatusEl.textContent = `Signed in as: ${userId}`;
-                        authLoaderEl.classList.add('hidden');
-                        loadSavedEstimates();
-                    } else {
-                        // Sign in anonymously if no auth token is provided
-                        try {
-                            if (initialAuthToken) {
-                                await signInWithCustomToken(auth, initialAuthToken);
-                            } else {
-                                await signInAnonymously(auth);
-                            }
-                        } catch (error) {
-                            console.error("Firebase auth error:", error);
-                            authStatusEl.textContent = 'Authentication Failed.';
-                            authLoaderEl.classList.add('hidden');
-                        }
-                    }
-                });
-            } catch (error) {
-                console.error("Firebase initialization error:", error);
-                authStatusEl.textContent = 'Initialization Failed.';
-            }
-        };
-
+    <script type="text/javascript">
         // DOM Elements
         const itemList = document.getElementById('item-list');
         const addItemBtn = document.getElementById('add-item-btn');
@@ -357,13 +283,11 @@
         const totalEl = document.getElementById('total');
         const downloadPdfBtn = document.getElementById('download-pdf-btn');
         const downloadPngBtn = document.getElementById('download-png-btn');
-        const saveBtn = document.getElementById('save-btn');
         const importFile = document.getElementById('import-file');
         const estimateCard = document.getElementById('estimate-card');
         const modalOverlay = document.getElementById('modal-overlay');
         const modalMessage = document.getElementById('modal-message');
         const modalClose = document.getElementById('modal-close');
-        const saveLoader = document.getElementById('save-loader');
         const downloadPdfText = downloadPdfBtn.textContent;
         const downloadPngText = downloadPngBtn.textContent;
 
@@ -502,92 +426,6 @@
         taxRateInput.addEventListener('input', updateTotals);
         addItemBtn.addEventListener('click', () => addItem());
         
-        // Save to Firestore
-        saveBtn.addEventListener('click', async () => {
-            if (!userId) {
-                showModal('Please wait, still authenticating...');
-                return;
-            }
-            saveBtn.disabled = true;
-            saveLoader.classList.remove('hidden');
-            try {
-                const estimateData = getEstimateData();
-                const docRef = await addDoc(collection(db, `artifacts/${appId}/users/${userId}/estimates`), estimateData);
-                showModal(`Estimate saved with ID: ${docRef.id}`);
-            } catch (e) {
-                console.error("Error adding document: ", e);
-                showModal('Error saving estimate. Please check the console.');
-            } finally {
-                saveBtn.disabled = false;
-                saveLoader.classList.add('hidden');
-            }
-        });
-
-        // Load from Firestore
-        const loadSavedEstimates = () => {
-            if (!userId) return;
-            const estimatesCollection = collection(db, `artifacts/${appId}/users/${userId}/estimates`);
-            onSnapshot(estimatesCollection, (snapshot) => {
-                loadingSavedEl.classList.add('hidden');
-                savedEstimatesList.innerHTML = '';
-                if (snapshot.empty) {
-                    savedEstimatesList.innerHTML = '<p class="text-white text-center">No saved estimates found.</p>';
-                } else {
-                    snapshot.forEach((doc) => {
-                        const estimate = doc.data();
-                        const docId = doc.id;
-                        const card = document.createElement('div');
-                        card.classList.add('bg-white/30', 'p-4', 'rounded-lg', 'flex', 'flex-col', 'md:flex-row', 'justify-between', 'items-center', 'space-y-2', 'md:space-y-0');
-                        card.innerHTML = `
-                            <div>
-                                <h3 class="font-bold text-lg">${estimate.client.name} - ${estimate.details.number}</h3>
-                            </div>
-                            <div class="flex space-x-2">
-                                <button data-id="${docId}" class="load-btn px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-md text-sm action-button">Load</button>
-                                <button data-id="${docId}" class="delete-btn px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-md text-sm action-button">Delete</button>
-                            </div>
-                        `;
-                        savedEstimatesList.appendChild(card);
-                    });
-                }
-            }, (error) => {
-                console.error("Error listening to collection:", error);
-                loadingSavedEl.textContent = 'Failed to load saved estimates.';
-            });
-        };
-
-        // Event listener for loading/deleting estimates
-        savedEstimatesList.addEventListener('click', async (e) => {
-            const button = e.target.closest('button');
-            if (!button) return;
-
-            const docId = button.dataset.id;
-            
-            if (button.classList.contains('load-btn')) {
-                try {
-                    const docRef = doc(db, `artifacts/${appId}/users/${userId}/estimates`, docId);
-                    const snapshot = await getDoc(docRef);
-                    if (snapshot.exists()) {
-                        populateForm(snapshot.data());
-                        showModal('Estimate loaded successfully!');
-                    } else {
-                        showModal('Estimate not found.');
-                    }
-                } catch (error) {
-                    console.error("Error loading document:", error);
-                    showModal('Error loading estimate.');
-                }
-            } else if (button.classList.contains('delete-btn')) {
-                try {
-                    await deleteDoc(doc(db, `artifacts/${appId}/users/${userId}/estimates`, docId));
-                    showModal('Estimate deleted successfully!');
-                } catch (error) {
-                    console.error("Error deleting document:", error);
-                    showModal('Error deleting estimate.');
-                }
-            }
-        });
-
         // Import CSV functionality
         importFile.addEventListener('change', (event) => {
             const file = event.target.files[0];
@@ -667,7 +505,6 @@
         
         // Initial calculation and firebase init
         updateTotals();
-        initFirebase();
     </script>
 </body>
 </html>
